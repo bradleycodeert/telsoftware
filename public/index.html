@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f5d50">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Voorraad tellen</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="scan-app">
+    <div class="topbar">
+      <h1>📚 Voorraad tellen</h1>
+      <div class="who"><span id="whoLabel"></span><br><button class="btn-link small" id="settingsToggle">Instellingen</button></div>
+    </div>
+
+    <!-- Instellingen: telling, naam, locatie -->
+    <section class="card settings-grid" id="settings">
+      <div class="full">
+        <label for="countSelect">Telling</label>
+        <select id="countSelect"></select>
+      </div>
+      <div>
+        <label for="counterName">Jouw naam</label>
+        <input id="counterName" autocomplete="name" placeholder="bijv. Anna">
+      </div>
+      <div>
+        <label for="location">Locatie / kast <span class="muted">(optioneel)</span></label>
+        <input id="location" placeholder="bijv. Kast 3">
+      </div>
+      <div class="full">
+        <button class="btn btn-primary" id="settingsDone" style="width:100%">Begin met tellen</button>
+      </div>
+    </section>
+
+    <div id="noCount" class="card empty hidden">
+      Er is nog geen open telling.<br>Start een telling op de beheerpagina en vernieuw deze pagina.
+    </div>
+
+    <div id="queueBanner" class="queue-banner hidden"></div>
+
+    <section id="scanner" class="hidden" style="display:grid;gap:.75rem">
+      <div class="card" style="display:grid;gap:.6rem">
+        <form class="scan-row" id="codeForm" autocomplete="off">
+          <input id="codeInput" inputmode="numeric" enterkeyhint="go" placeholder="Scan of typ ISBN / EAN" aria-label="ISBN of EAN-code">
+          <button type="button" class="btn" id="cameraBtn" title="Camera aan/uit">📷</button>
+        </form>
+        <div class="camera-wrap hidden" id="cameraWrap">
+          <div id="reader"></div>
+          <div class="camera-hint">Richt de camera op de streepjescode</div>
+        </div>
+        <label class="mode-switch"><input type="checkbox" id="fastMode"> Snel tellen: elke scan telt direct als 1 stuk</label>
+      </div>
+
+      <!-- Gescand artikel -->
+      <div class="card product hidden" id="productCard">
+        <div class="code mono" id="pCode"></div>
+        <div class="title" id="pTitle"></div>
+        <div class="meta" id="pMeta"></div>
+        <div class="already hidden" id="pAlready"></div>
+        <button type="button" class="btn btn-sm btn-danger hidden" id="removeItemBtn" style="justify-self:start">🗑 Dit artikel uit de telling verwijderen</button>
+        <form id="qtyForm" novalidate style="display:grid;gap:.6rem">
+          <label for="qtyInput" style="margin:0">Aantal aanwezig</label>
+          <div class="qty">
+            <button type="button" class="btn" id="qtyMinus" aria-label="Minder">−</button>
+            <input id="qtyInput" type="number" inputmode="numeric" enterkeyhint="done" value="1">
+            <button type="button" class="btn" id="qtyPlus" aria-label="Meer">+</button>
+          </div>
+          <button class="btn btn-primary save-btn" id="saveBtn">Opslaan</button>
+          <div style="display:flex;justify-content:space-between">
+            <button type="button" class="btn-link small" id="editToggle">Naam / prijs aanpassen</button>
+            <button type="button" class="btn-link small" id="cancelBtn">Annuleren</button>
+          </div>
+        </form>
+        <form class="edit-product hidden" id="editForm">
+          <div><label for="eTitle">Titel / omschrijving</label><input id="eTitle"></div>
+          <div class="settings-grid">
+            <div><label for="eAuthor">Auteur</label><input id="eAuthor"></div>
+            <div><label for="ePrice">Prijs (€)</label><input id="ePrice" inputmode="decimal" placeholder="0,00"></div>
+          </div>
+          <button class="btn">Artikelgegevens opslaan</button>
+        </form>
+      </div>
+
+      <!-- Laatste registraties -->
+      <section class="card">
+        <div class="section-head" style="margin-bottom:.25rem">
+          <h2>Laatst geteld</h2>
+          <span class="muted small" id="recentInfo"></span>
+        </div>
+        <ul class="recent" id="recentList"></ul>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/html5-qrcode.min.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/scan.js"></script>
+</body>
+</html>

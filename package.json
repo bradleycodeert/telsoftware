@@ -1,0 +1,32 @@
+{
+  "name": "telsoftware",
+  "version": "1.0.0",
+  "description": "Voorraadtelling voor een boekwinkel: scannen met telefoon, beheren en exporteren naar Excel",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bradleycodeert/telsoftware.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/bradleycodeert/telsoftware/issues"
+  },
+  "homepage": "https://github.com/bradleycodeert/telsoftware#readme",
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "html5-qrcode": "^2.3.8",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "private": true
+}

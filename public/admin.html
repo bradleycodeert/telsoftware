@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voorraadtelling – beheer</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="admin-header">
+    <h1>📚 Voorraadtelling · beheer</h1>
+    <nav>
+      <a href="#tellingen" data-nav="tellingen">Tellingen</a>
+      <a href="#artikelen" data-nav="artikelen">Artikelen</a>
+    </nav>
+  </header>
+
+  <main class="admin-main">
+    <!-- ================= Overzicht tellingen ================= -->
+    <section id="view-tellingen" class="view" style="display:grid;gap:1rem">
+      <div class="card">
+        <h2 style="margin-bottom:.75rem">Nieuwe telling starten</h2>
+        <form class="row" id="newCountForm">
+          <div class="grow"><label for="ncName">Naam</label><input id="ncName" required placeholder="bijv. Jaartelling december 2026"></div>
+          <div class="grow"><label for="ncNotes">Opmerking <span class="muted">(optioneel)</span></label><input id="ncNotes" placeholder="bijv. alleen afdeling kinderboeken"></div>
+          <button class="btn btn-primary">Telling starten</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="section-head"><h2>Tellingen</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Naam</th><th>Status</th><th class="hide-mobile">Gestart</th>
+              <th class="num">Artikelen</th><th class="num">Stuks</th><th class="num">Waarde</th><th></th>
+            </tr></thead>
+            <tbody id="countsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-bottom:.5rem">Telefoons koppelen</h2>
+        <div class="phone-link" id="phoneLinks"></div>
+      </div>
+    </section>
+
+    <!-- ================= Detail van één telling ================= -->
+    <section id="view-telling" class="view hidden" style="display:grid;gap:1rem">
+      <div class="section-head" style="margin:0">
+        <div>
+          <a href="#tellingen" class="small">← Alle tellingen</a>
+          <h2 style="font-size:1.35rem;margin-top:.25rem"><span id="dName"></span> <span id="dStatus"></span></h2>
+          <div class="muted small" id="dMeta"></div>
+        </div>
+        <div class="row">
+          <button class="btn" id="dLookup" title="Artikelen zonder naam of prijs opnieuw opzoeken in publieke databases">🔎 Ontbrekende gegevens opzoeken</button>
+          <button class="btn" id="dToggle"></button>
+          <a class="btn btn-primary" id="dExport">⬇ Exporteren naar Excel</a>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="v" id="sArticles">0</div><div class="l">verschillende artikelen</div></div>
+        <div class="stat"><div class="v" id="sQty">0</div><div class="l">stuks geteld</div></div>
+        <div class="stat"><div class="v" id="sValue">€ 0</div><div class="l">totale waarde (bekende prijzen)</div></div>
+        <div class="stat"><div class="v" id="sUnknown">0</div><div class="l">zonder naam / prijs</div></div>
+      </div>
+
+      <div class="card">
+        <div class="subtabs">
+          <button class="active" data-sub="items">Per artikel</button>
+          <button data-sub="entries">Alle registraties</button>
+        </div>
+        <div id="sub-items">
+          <div class="row" style="margin-bottom:.75rem">
+            <div class="grow"><input id="itemFilter" type="search" placeholder="Zoeken op titel, auteur of code…"></div>
+            <label class="mode-switch" style="margin:0"><input type="checkbox" id="onlyMissing"> alleen zonder naam of prijs</label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>EAN / ISBN</th><th>Titel / omschrijving</th><th class="hide-mobile">Auteur</th><th class="hide-mobile">Uitgever / merk</th>
+                <th class="num">Aantal</th><th class="num">Prijs</th><th class="num">Waarde</th><th class="hide-mobile">Bron</th><th></th>
+              </tr></thead>
+              <tbody id="itemsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="sub-entries" class="hidden">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Tijd</th><th>EAN / ISBN</th><th>Titel</th><th class="num">Aantal</th><th>Geteld door</th><th>Locatie</th><th></th></tr></thead>
+              <tbody id="entriesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Artikelen ================= -->
+    <section id="view-artikelen" class="view hidden" style="display:grid;gap:1rem">
+      <div class="card">
+        <h2 style="margin-bottom:.5rem">Artikellijst importeren</h2>
+        <p class="muted small" style="margin-top:0">
+          Importeer een Excel- of CSV-bestand (bijv. een export uit je kassasysteem) met kolommen zoals
+          <b>EAN</b>/<b>ISBN</b>, <b>Titel</b>/<b>Omschrijving</b>, <b>Auteur</b>, <b>Uitgever</b>/<b>Merk</b> en <b>Prijs</b>.
+          Deze gegevens gaan voor op publieke databases en zorgen dat ook prijzen en niet-boekartikelen direct bekend zijn.
+        </p>
+        <form class="row" id="importForm">
+          <div class="grow"><input type="file" id="importFile" accept=".xlsx,.csv,.txt" required></div>
+          <button class="btn btn-primary">Importeren</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <h2>Artikelen <span class="muted small" id="prodTotal"></span></h2>
+          <div class="row">
+            <input id="prodSearch" type="search" placeholder="Zoeken…" style="width:220px">
+            <button class="btn" id="prodAdd">+ Artikel toevoegen</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>EAN / ISBN</th><th>Titel / omschrijving</th><th class="hide-mobile">Auteur</th><th class="hide-mobile">Uitgever / merk</th><th class="num">Prijs</th><th class="hide-mobile">Bron</th><th></th></tr></thead>
+            <tbody id="prodBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Artikel bewerken -->
+  <dialog id="productDialog">
+    <form method="dialog" id="productForm">
+      <h2 id="pdHeading">Artikel bewerken</h2>
+      <div><label for="pdCode">EAN / ISBN</label><input id="pdCode" required inputmode="numeric"></div>
+      <div><label for="pdTitle">Titel / omschrijving</label><input id="pdTitle"></div>
+      <div><label for="pdAuthor">Auteur</label><input id="pdAuthor"></div>
+      <div><label for="pdPublisher">Uitgever / merk</label><input id="pdPublisher"></div>
+      <div><label for="pdPrice">Prijs (€)</label><input id="pdPrice" inputmode="decimal" placeholder="0,00"></div>
+      <div class="buttons">
+        <button type="button" class="btn" id="pdRefresh" title="Opnieuw opzoeken in publieke databases">🔎 Opnieuw opzoeken</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn" id="pdCancel">Annuleren</button>
+        <button class="btn btn-primary" value="save">Opslaan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="js/common.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
