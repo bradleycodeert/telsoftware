@@ -5,6 +5,7 @@ const db = require('./db');
 const { normalizeCode } = require('./codes');
 
 const EURO = '"€" #,##0.00';
+const round2 = (n) => Math.round(n * 100) / 100;
 
 const SOURCE_LABELS = {
   handmatig: 'Handmatig', import: 'Artikellijst', easycb: 'Easy CB (TitelBank)', 'prijs: easycb': 'prijs: Easy CB (TitelBank)', kb: 'Koninklijke Bibliotheek', 'open-library': 'Open Library',
@@ -19,15 +20,36 @@ function styleHeader(row) {
   row.alignment = { vertical: 'middle' };
 }
 
+const NO_CATEGORY = '(geen categorie)';
+
+// Totaal per artikel per categorie (hetzelfde artikel kan in twee categorieën geteld zijn).
 function summaryRows(countId) {
   return db.prepare(`
-    SELECT e.code, SUM(e.quantity) AS quantity, COUNT(*) AS registrations,
+    SELECT e.category_id, COALESCE(c.name, '${NO_CATEGORY}') AS category, COALESCE(c.sort_order, 999999) AS category_order,
+           e.code, SUM(e.quantity) AS quantity, COUNT(*) AS registrations,
            p.title, p.author, p.publisher, p.price, p.source
     FROM count_entries e
     LEFT JOIN products p ON p.code = e.code
+    LEFT JOIN categories c ON c.id = e.category_id
     WHERE e.count_id = ?
-    GROUP BY e.code
-    ORDER BY COALESCE(p.title, 'zzz') COLLATE NOCASE, e.code
+    GROUP BY e.category_id, e.code
+    ORDER BY category_order, category, COALESCE(p.title, 'zzz') COLLATE NOCASE, e.code
+  `).all(countId);
+}
+
+// Totalen per categorie.
+function categoryTotals(countId) {
+  return db.prepare(`
+    SELECT e.category_id, COALESCE(c.name, '${NO_CATEGORY}') AS category, COALESCE(c.sort_order, 999999) AS category_order,
+           COUNT(DISTINCT e.code) AS articles, SUM(e.quantity) AS quantity,
+           ROUND(COALESCE(SUM(e.quantity * p.price), 0), 2) AS value,
+           COUNT(DISTINCT CASE WHEN p.price IS NULL THEN e.code END) AS missing_price
+    FROM count_entries e
+    LEFT JOIN products p ON p.code = e.code
+    LEFT JOIN categories c ON c.id = e.category_id
+    WHERE e.count_id = ?
+    GROUP BY e.category_id
+    ORDER BY category_order, category
   `).all(countId);
 }
 
@@ -35,17 +57,55 @@ async function buildCountWorkbook(countId) {
   const count = db.prepare('SELECT * FROM counts WHERE id = ?').get(countId);
   if (!count) return null;
   const rows = summaryRows(countId);
-  const entries = db.prepare(`SELECT e.*, p.title FROM count_entries e LEFT JOIN products p ON p.code = e.code
-                              WHERE e.count_id = ? ORDER BY e.id`).all(countId);
+  const cats = categoryTotals(countId);
+  const entries = db.prepare(`
+    SELECT e.*, p.title, COALESCE(c.name, '${NO_CATEGORY}') AS category
+    FROM count_entries e LEFT JOIN products p ON p.code = e.code LEFT JOIN categories c ON c.id = e.category_id
+    WHERE e.count_id = ? ORDER BY e.id`).all(countId);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Voorraadtelling';
   wb.created = new Date();
   wb.calcProperties.fullCalcOnLoad = true; // Excel rekent formules opnieuw uit bij openen
 
-  // --- Tabblad 1: totaal per artikel ---
+  // --- Tabblad 1: totalen per categorie (formules verwijzen naar tabblad "Telling") ---
+  const wsCat = wb.addWorksheet('Per categorie', { views: [{ state: 'frozen', ySplit: 1 }] });
+  wsCat.columns = [
+    { header: 'Categorie', key: 'category', width: 28 },
+    { header: 'Artikelen', key: 'articles', width: 11 },
+    { header: 'Stuks', key: 'quantity', width: 10 },
+    { header: 'Waarde', key: 'value', width: 15, style: { numFmt: EURO } },
+    { header: 'Artikelen zonder prijs', key: 'missing', width: 22 },
+  ];
+  styleHeader(wsCat.getRow(1));
+  const rowsPerCat = (cat) => rows.filter((r) => r.category === cat.category);
+  cats.forEach((c, i) => {
+    const n = i + 2;
+    const own = rowsPerCat(c);
+    wsCat.addRow({
+      category: c.category,
+      articles: { formula: `COUNTIFS(Telling!$A:$A,A${n})`, result: own.length },
+      quantity: { formula: `SUMIFS(Telling!$F:$F,Telling!$A:$A,A${n})`, result: c.quantity },
+      value: { formula: `SUMIFS(Telling!$H:$H,Telling!$A:$A,A${n})`, result: c.value },
+      missing: { formula: `COUNTIFS(Telling!$A:$A,A${n},Telling!$G:$G,"")`, result: own.filter((r) => r.price == null).length },
+    });
+  });
+  const lastCat = cats.length + 1;
+  const catTotal = wsCat.addRow({
+    category: 'Totaal',
+    articles: { formula: `SUM(B2:B${lastCat})`, result: rows.length },
+    quantity: { formula: `SUM(C2:C${lastCat})`, result: cats.reduce((s, c) => s + c.quantity, 0) },
+    value: { formula: `SUM(D2:D${lastCat})`, result: round2(cats.reduce((s, c) => s + c.value, 0)) },
+    missing: { formula: `SUM(E2:E${lastCat})`, result: rows.filter((r) => r.price == null).length },
+  });
+  catTotal.font = { bold: true };
+  catTotal.getCell('value').numFmt = EURO;
+  catTotal.border = { top: { style: 'thin' } };
+
+  // --- Tabblad 2: totaal per artikel, per categorie ---
   const ws = wb.addWorksheet('Telling', { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.columns = [
+    { header: 'Categorie', key: 'category', width: 24 },
     { header: 'EAN / ISBN', key: 'code', width: 17 },
     { header: 'Titel / omschrijving', key: 'title', width: 50 },
     { header: 'Auteur', key: 'author', width: 28 },
@@ -59,32 +119,34 @@ async function buildCountWorkbook(countId) {
   rows.forEach((r, i) => {
     const n = i + 2;
     ws.addRow({
+      category: r.category,
       code: r.code,
       title: r.title || '(onbekend)',
       author: r.author || '',
       publisher: r.publisher || '',
       quantity: r.quantity,
       price: r.price ?? null,
-      value: { formula: `IF(F${n}="","",E${n}*F${n})`, result: r.price != null ? r.price * r.quantity : undefined },
+      value: { formula: `IF(G${n}="","",F${n}*G${n})`, result: r.price != null ? round2(r.price * r.quantity) : undefined },
       source: sourceLabel(r.source),
     });
-    ws.getCell(`A${n}`).numFmt = '@'; // code als tekst (geen 9,78E+12)
+    ws.getCell(`B${n}`).numFmt = '@'; // code als tekst (geen 9,78E+12)
   });
   const last = rows.length + 1;
   const totalRow = ws.addRow({
-    code: 'Totaal',
-    title: `${rows.length} verschillende artikelen`,
-    quantity: { formula: `SUM(E2:E${last})`, result: rows.reduce((s, r) => s + r.quantity, 0) },
-    value: { formula: `SUM(G2:G${last})`, result: rows.reduce((s, r) => s + (r.price != null ? r.price * r.quantity : 0), 0) },
+    category: 'Totaal',
+    title: `${rows.length} artikelregels`,
+    quantity: { formula: `SUM(F2:F${last})`, result: rows.reduce((s, r) => s + r.quantity, 0) },
+    value: { formula: `SUM(H2:H${last})`, result: round2(rows.reduce((s, r) => s + (r.price != null ? r.price * r.quantity : 0), 0)) },
   });
   totalRow.font = { bold: true };
   totalRow.getCell('value').numFmt = EURO;
-  ws.autoFilter = { from: 'A1', to: `H${last}` };
+  ws.autoFilter = { from: 'A1', to: `I${last}` }; // filteren en sorteren per categorie in Excel
 
-  // --- Tabblad 2: alle losse registraties ---
+  // --- Tabblad 3: alle losse registraties ---
   const ws2 = wb.addWorksheet('Registraties', { views: [{ state: 'frozen', ySplit: 1 }] });
   ws2.columns = [
     { header: 'Tijdstip', key: 'created_at', width: 20 },
+    { header: 'Categorie', key: 'category', width: 24 },
     { header: 'EAN / ISBN', key: 'code', width: 17 },
     { header: 'Titel / omschrijving', key: 'title', width: 45 },
     { header: 'Aantal', key: 'quantity', width: 9 },
@@ -94,8 +156,9 @@ async function buildCountWorkbook(countId) {
   styleHeader(ws2.getRow(1));
   entries.forEach((e) => ws2.addRow(e));
   ws2.getColumn('code').numFmt = '@';
+  if (entries.length) ws2.autoFilter = { from: 'A1', to: `G${entries.length + 1}` };
 
-  // --- Tabblad 3: gegevens van de telling ---
+  // --- Tabblad 4: gegevens van de telling ---
   const ws3 = wb.addWorksheet('Info');
   ws3.columns = [{ width: 22 }, { width: 50 }];
   [
@@ -219,4 +282,4 @@ async function importProducts(buffer, filename) {
   return { imported, skipped, columns: Object.keys(col) };
 }
 
-module.exports = { buildCountWorkbook, importProducts, summaryRows };
+module.exports = { buildCountWorkbook, importProducts, summaryRows, categoryTotals };

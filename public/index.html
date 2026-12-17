@@ -22,6 +22,10 @@
         <label for="countSelect">Telling</label>
         <select id="countSelect"></select>
       </div>
+      <div class="full">
+        <label for="categorySelectSettings">Categorie / productgroep</label>
+        <select id="categorySelectSettings"></select>
+      </div>
       <div>
         <label for="counterName">Jouw naam</label>
         <input id="counterName" autocomplete="name" placeholder="bijv. Anna">
@@ -43,6 +47,10 @@
 
     <section id="scanner" class="hidden" style="display:grid;gap:.75rem">
       <div class="card" style="display:grid;gap:.6rem">
+        <div class="category-switch">
+          <label for="categorySelect">Ik tel nu in categorie</label>
+          <select id="categorySelect"></select>
+        </div>
         <form class="scan-row" id="codeForm" autocomplete="off">
           <input id="codeInput" inputmode="numeric" enterkeyhint="go" placeholder="Scan of typ ISBN / EAN" aria-label="ISBN of EAN-code">
           <button type="button" class="btn" id="cameraBtn" title="Camera aan/uit">📷</button>

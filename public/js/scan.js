@@ -5,7 +5,8 @@
 const $ = (id) => document.getElementById(id);
 const els = {
   settings: $('settings'), settingsToggle: $('settingsToggle'), settingsDone: $('settingsDone'),
-  countSelect: $('countSelect'), counterName: $('counterName'), location: $('location'), whoLabel: $('whoLabel'),
+  countSelect: $('countSelect'), categorySelect: $('categorySelect'), categorySelectSettings: $('categorySelectSettings'),
+  counterName: $('counterName'), location: $('location'), whoLabel: $('whoLabel'),
   noCount: $('noCount'), scanner: $('scanner'), queueBanner: $('queueBanner'),
   codeForm: $('codeForm'), codeInput: $('codeInput'), cameraBtn: $('cameraBtn'), cameraWrap: $('cameraWrap'),
   fastMode: $('fastMode'),
@@ -25,6 +26,8 @@ const store = {
 const state = {
   countId: null,
   counts: [],
+  categories: [],
+  categoryId: null,
   pending: null,     // { code, product, total, lookupDone }
   shown: null,       // artikel dat nu op de kaart staat: { code, title, total }
   recent: [],
@@ -37,11 +40,12 @@ const state = {
 
 async function loadCounts() {
   try {
-    state.counts = await api('/api/counts?status=open');
+    [state.counts, state.categories] = await Promise.all([api('/api/counts?status=open'), api('/api/categories')]);
   } catch (err) {
     toast('Kan tellingen niet laden: ' + err.message, 'error');
     return;
   }
+  renderCategorySelects();
   const saved = Number(store.get('countId'));
   els.countSelect.innerHTML = state.counts
     .map((c) => `<option value="${c.id}">${esc(c.name)} (${fmtDate(c.created_at)})</option>`).join('');
@@ -51,7 +55,8 @@ async function loadCounts() {
 
   const none = state.counts.length === 0;
   els.noCount.classList.toggle('hidden', !none);
-  els.settings.classList.toggle('hidden', none ? true : (has && !!store.get('name') ? true : false));
+  const ready = has && !!store.get('name') && (state.categoryId != null || !state.categories.length);
+  els.settings.classList.toggle('hidden', none ? true : ready);
   els.scanner.classList.toggle('hidden', none || !els.settings.classList.contains('hidden'));
   updateWho();
   if (!none && els.settings.classList.contains('hidden')) {
@@ -59,6 +64,41 @@ async function loadCounts() {
     focusCode();
   }
 }
+
+// ---------------- Categorie ----------------
+
+function renderCategorySelects() {
+  const saved = Number(store.get('categoryId'));
+  state.categoryId = state.categories.some((c) => c.id === saved) ? saved : null;
+  const options = state.categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  els.categorySelectSettings.innerHTML = '<option value="">— kies een categorie —</option>' + options;
+  els.categorySelect.innerHTML = options;
+  els.categorySelectSettings.value = state.categoryId ?? '';
+  if (state.categoryId != null) els.categorySelect.value = String(state.categoryId);
+}
+
+function currentCategoryName() {
+  const c = state.categories.find((x) => x.id === state.categoryId);
+  return c ? c.name : 'geen categorie';
+}
+
+async function setCategory(id) {
+  if (id === state.categoryId) return;
+  // Een nog niet opgeslagen artikel hoort bij de categorie waarin het gescand is.
+  if (state.pending) await savePending(true);
+  state.pending = null;
+  state.categoryId = id;
+  store.set('categoryId', id ?? '');
+  els.categorySelect.value = id ?? '';
+  els.categorySelectSettings.value = id ?? '';
+  els.productCard.classList.add('hidden');
+  state.shown = null;
+  updateWho();
+  toast(`Je telt nu in: ${currentCategoryName()}`, 'ok');
+  focusCode();
+}
+
+els.categorySelect.addEventListener('change', () => setCategory(Number(els.categorySelect.value)));
 
 function updateWho() {
   const count = state.counts.find((c) => c.id === state.countId);
@@ -79,6 +119,11 @@ els.settingsToggle.addEventListener('click', () => {
 els.settingsDone.addEventListener('click', () => {
   const name = els.counterName.value.trim();
   if (!name) { toast('Vul je naam in', 'error'); els.counterName.focus(); return; }
+  const catValue = els.categorySelectSettings.value;
+  if (state.categories.length && !catValue) { toast('Kies een categorie', 'error'); els.categorySelectSettings.focus(); return; }
+  state.categoryId = catValue ? Number(catValue) : null;
+  store.set('categoryId', catValue);
+  if (catValue) els.categorySelect.value = catValue;
   store.set('name', name);
   store.set('location', els.location.value.trim());
   state.countId = Number(els.countSelect.value);
@@ -147,7 +192,7 @@ async function showProduct(code, fast) {
 
   let data;
   try {
-    data = await api(`/api/lookup/${encodeURIComponent(code)}?count=${state.countId}`);
+    data = await api(`/api/lookup/${encodeURIComponent(code)}?count=${state.countId}&category=${state.categoryId ?? 'none'}`);
   } catch (err) {
     if (seq !== showSeq) return;
     if (err.status === 422) {
@@ -173,15 +218,18 @@ async function showProduct(code, fast) {
 
   els.pCode.textContent = data.code + (data.isBook ? ' · boek' : '');
   renderProductInfo(data.product);
-  state.shown = { code: data.code, title: data.product && data.product.title, total: data.total };
-  els.removeItemBtn.classList.toggle('hidden', !data.total);
+  state.shown = { code: data.code, title: data.product && data.product.title, total: data.total, categoryTotal: data.categoryTotal };
+  els.removeItemBtn.classList.toggle('hidden', !data.categoryTotal);
+  els.removeItemBtn.textContent = `🗑 Uit ${currentCategoryName()} verwijderen (${data.categoryTotal} st.)`;
   if (state.pending) {
     state.pending.code = data.code;
     state.pending.product = data.product;
     state.pending.total = data.total;
+    state.pending.categoryTotal = data.categoryTotal;
     updateAlready();
   } else if (fast) {
-    els.pAlready.textContent = `Totaal in deze telling: ${data.total}`;
+    els.pAlready.textContent = `${data.categoryTotal} in ${currentCategoryName()}` +
+      (data.total !== data.categoryTotal ? ` · ${data.total} in hele telling` : '');
     els.pAlready.classList.remove('hidden');
   }
 }
@@ -198,12 +246,12 @@ function renderProductInfo(p) {
 
 els.removeItemBtn.addEventListener('click', async () => {
   const s = state.shown;
-  if (!s || !s.total) return;
-  if (!confirm(`${s.title || s.code} helemaal uit deze telling verwijderen?\n\nAlle ${s.total} getelde stuks worden verwijderd (ook die van andere tellers).`)) return;
+  if (!s || !s.categoryTotal) return;
+  if (!confirm(`${s.title || s.code} verwijderen uit categorie ${currentCategoryName()}?\n\nAlle ${s.categoryTotal} getelde stuks in deze categorie worden verwijderd (ook die van andere tellers).`)) return;
   try {
-    await api(`/api/counts/${state.countId}/items/${encodeURIComponent(s.code)}`, { method: 'DELETE' });
-    toast('Artikel uit de telling verwijderd', 'ok');
-    state.recent = state.recent.filter((r) => r.code !== s.code || r.queued);
+    await api(`/api/counts/${state.countId}/items/${encodeURIComponent(s.code)}?category=${state.categoryId ?? 'none'}`, { method: 'DELETE' });
+    toast(`Verwijderd uit ${currentCategoryName()}`, 'ok');
+    state.recent = state.recent.filter((r) => r.code !== s.code || r.queued || (r.category_id ?? null) !== state.categoryId);
     renderRecent();
     state.pending = null;
     state.shown = null;
@@ -219,9 +267,12 @@ function updateAlready() {
   const p = state.pending;
   if (!p || p.total == null) return;
   const qty = Number(els.qtyInput.value) || 0;
-  els.pAlready.textContent = p.total
-    ? `Al ${p.total} geteld in deze telling → na opslaan ${p.total + qty}`
-    : 'Nog niet eerder geteld in deze telling';
+  const inCat = p.categoryTotal || 0;
+  const elsewhere = p.total - inCat;
+  els.pAlready.textContent = (inCat
+    ? `Al ${inCat} geteld in ${currentCategoryName()} → na opslaan ${inCat + qty}`
+    : `Nog niet geteld in ${currentCategoryName()}`) +
+    (elsewhere ? ` · ${elsewhere} in andere categorieën` : '');
   els.pAlready.classList.remove('hidden');
 }
 
@@ -246,6 +297,7 @@ async function saveEntry(code, quantity) {
     code, quantity,
     counted_by: store.get('name'),
     location: store.get('location'),
+    category_id: state.categoryId,
   };
   try {
     const res = await api(`/api/counts/${state.countId}/entries`, { method: 'POST', body });
@@ -262,7 +314,7 @@ async function saveEntry(code, quantity) {
     } else {
       // Geen verbinding: in de wachtrij zetten en later versturen.
       enqueue({ countId: state.countId, ...body, at: Date.now() });
-      addRecent({ id: `q${Date.now()}`, code, quantity, created_at: null, queued: true });
+      addRecent({ id: `q${Date.now()}`, code, quantity, created_at: null, queued: true, category: currentCategoryName() });
       toast('Geen verbinding – opgeslagen op telefoon, wordt later verstuurd', 'error');
       return true;
     }
@@ -345,7 +397,8 @@ async function loadRecent() {
     state.recent = await api(`/api/counts/${state.countId}/entries?limit=25${name ? `&counted_by=${encodeURIComponent(name)}` : ''}`);
   } catch (_) { state.recent = []; }
   const queued = getQueue().filter((q) => q.countId === state.countId)
-    .map((q) => ({ id: `q${q.at}`, code: q.code, quantity: q.quantity, queued: true }));
+    .map((q) => ({ id: `q${q.at}`, code: q.code, quantity: q.quantity, queued: true,
+      category: (state.categories.find((c) => c.id === q.category_id) || {}).name }));
   state.recent = [...queued.reverse(), ...state.recent];
   renderRecent();
 }
@@ -367,7 +420,7 @@ function renderRecent() {
       <div class="q">${e.quantity}×</div>
       <div class="t">
         <div>${e.title ? esc(e.title) : `<span class="mono">${esc(e.code)}</span>`}</div>
-        <div class="muted small">${e.title ? `<span class="mono">${esc(e.code)}</span> · ` : ''}${e.queued ? '<span class="pending">wacht op verbinding</span>' : fmtTime(e.created_at)}</div>
+        <div class="muted small">${e.category ? `<span class="cat">${esc(e.category)}</span> · ` : ''}${e.title ? `<span class="mono">${esc(e.code)}</span> · ` : ''}${e.queued ? '<span class="pending">wacht op verbinding</span>' : fmtTime(e.created_at)}</div>
       </div>
       <div>${e.queued ? '' : `
         <button class="btn btn-sm" data-act="edit" aria-label="Aantal wijzigen">✎</button>

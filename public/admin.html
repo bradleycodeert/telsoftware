@@ -12,6 +12,7 @@
     <nav>
       <a href="#tellingen" data-nav="tellingen">Tellingen</a>
       <a href="#artikelen" data-nav="artikelen">Artikelen</a>
+      <a href="#categorieen" data-nav="categorieen">Categorieën</a>
     </nav>
   </header>
 
@@ -69,20 +70,44 @@
       </div>
 
       <div class="card">
+        <div class="section-head" style="margin-bottom:.5rem">
+          <h2>Per categorie</h2>
+          <span class="muted small">Klik op een categorie om alleen die artikelen te tonen</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Categorie</th><th class="num">Artikelen</th><th class="num">Stuks</th>
+              <th class="num">Waarde</th><th class="num">Zonder prijs</th>
+            </tr></thead>
+            <tbody id="catTotalsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="subtabs">
           <button class="active" data-sub="items">Per artikel</button>
           <button data-sub="entries">Alle registraties</button>
         </div>
         <div id="sub-items">
           <div class="row" style="margin-bottom:.75rem">
+            <div style="flex:0 1 220px"><select id="itemCategory" aria-label="Filter op categorie"></select></div>
             <div class="grow"><input id="itemFilter" type="search" placeholder="Zoeken op titel, auteur of code…"></div>
             <label class="mode-switch" style="margin:0"><input type="checkbox" id="onlyMissing"> alleen zonder naam of prijs</label>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr>
-                <th>EAN / ISBN</th><th>Titel / omschrijving</th><th class="hide-mobile">Auteur</th><th class="hide-mobile">Uitgever / merk</th>
-                <th class="num">Aantal</th><th class="num">Prijs</th><th class="num">Waarde</th><th class="hide-mobile">Bron</th><th></th>
+              <thead id="itemsHead"><tr>
+                <th class="sortable" data-sort="category">Categorie</th>
+                <th class="sortable" data-sort="code">EAN / ISBN</th>
+                <th class="sortable" data-sort="title">Titel / omschrijving</th>
+                <th class="sortable hide-mobile" data-sort="author">Auteur</th>
+                <th class="sortable hide-mobile" data-sort="publisher">Uitgever / merk</th>
+                <th class="sortable num" data-sort="quantity">Aantal</th>
+                <th class="sortable num" data-sort="price">Prijs</th>
+                <th class="sortable num" data-sort="value">Waarde</th>
+                <th class="sortable hide-mobile" data-sort="source">Bron</th><th></th>
               </tr></thead>
               <tbody id="itemsBody"></tbody>
             </table>
@@ -91,11 +116,28 @@
         <div id="sub-entries" class="hidden">
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Tijd</th><th>EAN / ISBN</th><th>Titel</th><th class="num">Aantal</th><th>Geteld door</th><th>Locatie</th><th></th></tr></thead>
+              <thead><tr><th>Tijd</th><th>Categorie</th><th>EAN / ISBN</th><th>Titel</th><th class="num">Aantal</th><th>Geteld door</th><th>Locatie</th><th></th></tr></thead>
               <tbody id="entriesBody"></tbody>
             </table>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ================= Categorieën ================= -->
+    <section id="view-categorieen" class="view hidden" style="display:grid;gap:1rem">
+      <div class="card">
+        <h2 style="margin-bottom:.5rem">Categorieën / productgroepen</h2>
+        <p class="muted small" style="margin-top:0">
+          Tellers kiezen op de telefoon in welke categorie ze tellen en kunnen tijdens het tellen wisselen.
+          Wijzig een naam door erin te typen. Met ↑ ↓ bepaal je de volgorde op de telefoon en in de Excel-export.
+          Een categorie die al gebruikt is kun je niet verwijderen. Zet het vinkje <i>actief</i> uit om hem te verbergen op de telefoons.
+        </p>
+        <ul class="cat-list" id="catList"></ul>
+        <form class="row" id="catAddForm" style="margin-top:.75rem">
+          <div class="grow"><input id="catAddName" placeholder="Nieuwe categorie, bijv. Schoolartikelen" required></div>
+          <button class="btn btn-primary">Toevoegen</button>
+        </form>
       </div>
     </section>
 

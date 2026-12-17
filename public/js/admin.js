@@ -6,6 +6,14 @@ const $ = (id) => document.getElementById(id);
 let current = null;        // geopende telling (detail)
 let refreshTimer = null;
 let subTab = 'items';
+let allCategories = [];    // alle categorieën (ook inactieve)
+let sort = { key: 'category', dir: 1 };
+
+async function loadAllCategories() {
+  allCategories = await api('/api/categories?all=1');
+  return allCategories;
+}
+const catKey = (id) => (id == null ? 'none' : String(id));
 
 // ---------------- Navigatie ----------------
 
@@ -23,6 +31,9 @@ function route() {
   } else if (view === 'artikelen') {
     $('view-artikelen').classList.remove('hidden');
     loadProducts();
+  } else if (view === 'categorieen') {
+    $('view-categorieen').classList.remove('hidden');
+    loadCategoriesView();
   } else {
     $('view-tellingen').classList.remove('hidden');
     loadCounts();
@@ -128,6 +139,8 @@ async function openCount(id, silent = false) {
   $('sQty').textContent = fmtNum(data.total_quantity);
   $('sValue').textContent = fmtPrice(data.total_value);
   $('sUnknown').textContent = fmtNum(data.items.filter((i) => !i.title || i.price == null).length);
+  renderCategoryTotals();
+  renderCategoryFilter();
   renderItems();
   if (subTab === 'entries') loadEntries();
 }
@@ -138,15 +151,105 @@ function setHtml(el, html) {
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
 }
 
+// ---- Totalen per categorie ----
+function renderCategoryTotals() {
+  const cats = current.categories || [];
+  const active = $('itemCategory').value;
+  const total = cats.reduce((a, c) => ({
+    articles: a.articles + c.articles, quantity: a.quantity + c.quantity,
+    value: a.value + c.value, missing: a.missing + c.missing_price,
+  }), { articles: 0, quantity: 0, value: 0, missing: 0 });
+  setHtml($('catTotalsBody'), cats.length ? cats.map((c) => `
+    <tr class="clickable ${active === catKey(c.category_id) ? 'active-filter' : ''}" data-cat="${catKey(c.category_id)}">
+      <td><b>${esc(c.category)}</b></td>
+      <td class="num">${fmtNum(c.articles)}</td>
+      <td class="num">${fmtNum(c.quantity)}</td>
+      <td class="num">${fmtPrice(c.value)}</td>
+      <td class="num">${c.missing_price ? `<span class="unknown-text">${fmtNum(c.missing_price)}</span>` : '0'}</td>
+    </tr>`).join('') + `
+    <tr class="total-row clickable ${active === 'all' ? 'active-filter' : ''}" data-cat="all">
+      <td>Totaal</td><td class="num">${fmtNum(current.articles)}</td><td class="num">${fmtNum(total.quantity)}</td>
+      <td class="num">${fmtPrice(total.value)}</td><td class="num">${fmtNum(total.missing)}</td>
+    </tr>`
+    : '<tr><td colspan="5" class="empty">Nog niets geteld.</td></tr>');
+}
+
+$('catTotalsBody').addEventListener('click', (e) => {
+  const row = e.target.closest('tr[data-cat]');
+  if (!row) return;
+  $('itemCategory').value = row.dataset.cat;
+  if (subTab !== 'items') document.querySelector('[data-sub="items"]').click();
+  renderCategoryTotals();
+  renderItems();
+});
+
+function renderCategoryFilter() {
+  const sel = $('itemCategory');
+  const prev = sel.value || 'all';
+  const cats = current.categories || [];
+  setHtml(sel, '<option value="all">Alle categorieën</option>' +
+    cats.map((c) => `<option value="${catKey(c.category_id)}">${esc(c.category)}</option>`).join(''));
+  sel.value = [...sel.options].some((o) => o.value === prev) ? prev : 'all';
+}
+$('itemCategory').addEventListener('change', () => { renderCategoryTotals(); renderItems(); });
+
+// ---- Sorteren ----
+function sortValue(i, key) {
+  switch (key) {
+    case 'value': return i.price != null ? i.price * i.quantity : null;
+    case 'source': return sourceLabel(i.source) || null;
+    case 'category': return i.category_order * 1e6; // daarna op titel (zie compare)
+    default: return i[key] ?? null;
+  }
+}
+function compareItems(a, b) {
+  const va = sortValue(a, sort.key), vb = sortValue(b, sort.key);
+  if (va == null && vb == null) return 0;
+  if (va == null) return 1;   // lege waarden altijd onderaan
+  if (vb == null) return -1;
+  let r = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'nl', { numeric: true, sensitivity: 'base' });
+  if (r === 0 && sort.key === 'category') r = String(a.title || '~').localeCompare(String(b.title || '~'), 'nl', { sensitivity: 'base' });
+  return r * sort.dir;
+}
+
+$('itemsHead').addEventListener('click', (e) => {
+  const th = e.target.closest('th[data-sort]');
+  if (!th) return;
+  const key = th.dataset.sort;
+  sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: ['quantity', 'price', 'value'].includes(key) ? -1 : 1 };
+  renderItems();
+});
+
+function renderSortArrows() {
+  document.querySelectorAll('#itemsHead th[data-sort]').forEach((th) => {
+    const label = th.textContent.replace(/[▲▼]/g, '').trim();
+    th.innerHTML = esc(label) + (th.dataset.sort === sort.key ? `<span class="arrow">${sort.dir > 0 ? '▲' : '▼'}</span>` : '');
+  });
+}
+
+function categoryOptions(selectedId) {
+  const opts = allCategories.filter((c) => c.active || c.id === selectedId);
+  return (selectedId == null ? '<option value="none" selected>(geen categorie)</option>' : '') +
+    opts.map((c) => `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+}
+
 function renderItems() {
   if (!current) return;
+  renderSortArrows();
   const q = $('itemFilter').value.trim().toLowerCase();
   const onlyMissing = $('onlyMissing').checked;
+  const cat = $('itemCategory').value || 'all';
+  const open = current.status === 'open';
   const items = current.items.filter((i) =>
+    (cat === 'all' || catKey(i.category_id) === cat) &&
     (!onlyMissing || !i.title || i.price == null) &&
-    (!q || [i.code, i.title, i.author, i.publisher].some((v) => v && String(v).toLowerCase().includes(q))));
+    (!q || [i.code, i.title, i.author, i.publisher].some((v) => v && String(v).toLowerCase().includes(q))))
+    .sort(compareItems);
   setHtml($('itemsBody'), items.length ? items.map((i) => `
-    <tr>
+    <tr data-code="${esc(i.code)}" data-cat="${catKey(i.category_id)}">
+      <td class="cat-cell">${open
+        ? `<select data-move aria-label="Categorie wijzigen">${categoryOptions(i.category_id)}</select>`
+        : esc(i.category)}</td>
       <td class="mono">${esc(i.code)}</td>
       <td>${i.title ? esc(i.title) : '<span class="unknown-text">onbekend</span>'}</td>
       <td class="hide-mobile">${esc(i.author || '')}</td>
@@ -155,10 +258,10 @@ function renderItems() {
       <td class="num">${i.price != null ? fmtPrice(i.price) : '<span class="unknown-text">–</span>'}</td>
       <td class="num">${i.price != null ? fmtPrice(i.price * i.quantity) : ''}</td>
       <td class="hide-mobile muted small">${esc(sourceLabel(i.source))}</td>
-      <td class="actions"><button class="btn btn-sm" data-edit="${esc(i.code)}">Bewerken</button>${current.status === 'open'
-        ? `<button class="btn btn-sm btn-danger" data-idel="${esc(i.code)}" title="Artikel uit deze telling verwijderen">✕</button>` : ''}</td>
+      <td class="actions"><button class="btn btn-sm" data-edit="${esc(i.code)}">Bewerken</button>${open
+        ? '<button class="btn btn-sm btn-danger" data-idel title="Artikel uit deze categorie in de telling verwijderen">✕</button>' : ''}</td>
     </tr>`).join('')
-    : `<tr><td colspan="9" class="empty">${current.items.length ? 'Geen artikelen gevonden met dit filter.' : 'Nog niets geteld. Open de telpagina op een telefoon om te beginnen.'}</td></tr>`);
+    : `<tr><td colspan="10" class="empty">${current.items.length ? 'Geen artikelen gevonden met dit filter.' : 'Nog niets geteld. Open de telpagina op een telefoon om te beginnen.'}</td></tr>`);
 }
 
 async function loadEntries() {
@@ -167,6 +270,7 @@ async function loadEntries() {
   setHtml($('entriesBody'), entries.length ? entries.map((e) => `
     <tr data-id="${e.id}">
       <td>${fmtDate(e.created_at)}</td>
+      <td>${e.category ? esc(e.category) : '<span class="muted">(geen)</span>'}</td>
       <td class="mono">${esc(e.code)}</td>
       <td>${e.title ? esc(e.title) : '<span class="unknown-text">onbekend</span>'}</td>
       <td class="num"><b>${e.quantity}</b></td>
@@ -175,7 +279,7 @@ async function loadEntries() {
       <td class="actions">${current.status === 'open' ? `
         <button class="btn btn-sm" data-eedit="${e.id}" data-q="${e.quantity}">Aantal</button>
         <button class="btn btn-sm btn-danger" data-edel="${e.id}">✕</button>` : ''}</td>
-    </tr>`).join('') : '<tr><td colspan="7" class="empty">Nog geen registraties.</td></tr>');
+    </tr>`).join('') : '<tr><td colspan="8" class="empty">Nog geen registraties.</td></tr>');
 }
 
 $('itemFilter').addEventListener('input', renderItems);
@@ -194,17 +298,34 @@ $('itemsBody').addEventListener('click', async (e) => {
   if (b) editProduct(b.dataset.edit);
   const del = e.target.closest('[data-idel]');
   if (del) {
-    const item = current.items.find((i) => i.code === del.dataset.idel);
-    const label = item && item.title ? `"${item.title}" (${item.code})` : del.dataset.idel;
-    if (!confirm(`${label} uit deze telling verwijderen?\n\nAlle ${item ? item.quantity : ''} getelde stuks (${item ? item.registrations : ''} registraties) worden verwijderd.`)) return;
+    const row = del.closest('tr');
+    const item = current.items.find((i) => i.code === row.dataset.code && catKey(i.category_id) === row.dataset.cat);
+    if (!item) return;
+    const label = item.title ? `"${item.title}" (${item.code})` : item.code;
+    if (!confirm(`${label} verwijderen uit categorie ${item.category}?\n\nAlle ${item.quantity} getelde stuks (${item.registrations} registraties) in deze categorie worden verwijderd.`)) return;
     try {
-      await api(`/api/counts/${current.id}/items/${encodeURIComponent(del.dataset.idel)}`, { method: 'DELETE' });
+      await api(`/api/counts/${current.id}/items/${encodeURIComponent(item.code)}?category=${row.dataset.cat}`, { method: 'DELETE' });
       toast('Artikel uit de telling verwijderd', 'ok');
       openCount(current.id);
     } catch (err) {
       toast(err.message, 'error');
     }
   }
+});
+
+$('itemsBody').addEventListener('change', async (e) => {
+  const sel = e.target.closest('select[data-move]');
+  if (!sel) return;
+  const row = sel.closest('tr');
+  try {
+    const r = await api(`/api/counts/${current.id}/items/move`, {
+      method: 'POST', body: { code: row.dataset.code, from: row.dataset.cat, to: sel.value },
+    });
+    toast(`${r.moved} registratie(s) verplaatst naar ${sel.options[sel.selectedIndex].text}`, 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  openCount(current.id);
 });
 
 $('entriesBody').addEventListener('click', async (e) => {
@@ -250,6 +371,73 @@ $('dLookup').addEventListener('click', async (e) => {
     btn.disabled = false;
     btn.textContent = '🔎 Ontbrekende gegevens opzoeken';
   }
+});
+
+// ---------------- Categorieën beheren ----------------
+
+async function loadCategoriesView() {
+  await loadAllCategories();
+  $('catList').innerHTML = allCategories.map((c, idx) => `
+    <li data-id="${c.id}" class="${c.active ? '' : 'inactive'}">
+      <div class="order-btns">
+        <button class="btn btn-sm" data-up ${idx === 0 ? 'disabled' : ''} aria-label="Omhoog">↑</button>
+        <button class="btn btn-sm" data-down ${idx === allCategories.length - 1 ? 'disabled' : ''} aria-label="Omlaag">↓</button>
+      </div>
+      <input type="text" value="${esc(c.name)}" data-rename aria-label="Naam categorie">
+      <label class="mode-switch" style="margin:0;white-space:nowrap"><input type="checkbox" data-active ${c.active ? 'checked' : ''}> actief</label>
+      <span style="white-space:nowrap">
+        <span class="muted small">${c.used ? `${fmtNum(c.used)}× gebruikt` : 'niet gebruikt'}</span>
+        ${c.used ? '' : '<button class="btn btn-sm btn-danger" data-catdel aria-label="Verwijderen">✕</button>'}
+      </span>
+    </li>`).join('');
+}
+
+$('catList').addEventListener('change', async (e) => {
+  const li = e.target.closest('li[data-id]');
+  if (!li) return;
+  const body = e.target.matches('[data-rename]') ? { name: e.target.value } : e.target.matches('[data-active]') ? { active: e.target.checked } : null;
+  if (!body) return;
+  try {
+    await api(`/api/categories/${li.dataset.id}`, { method: 'PATCH', body });
+    toast('Categorie opgeslagen', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  loadCategoriesView();
+});
+
+$('catList').addEventListener('click', async (e) => {
+  const li = e.target.closest('li[data-id]');
+  if (!li) return;
+  const ids = allCategories.map((c) => c.id);
+  const i = ids.indexOf(Number(li.dataset.id));
+  try {
+    if (e.target.closest('[data-up]') && i > 0) {
+      [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+      await api('/api/categories/order', { method: 'POST', body: { ids } });
+    } else if (e.target.closest('[data-down]') && i < ids.length - 1) {
+      [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
+      await api('/api/categories/order', { method: 'POST', body: { ids } });
+    } else if (e.target.closest('[data-catdel]')) {
+      if (!confirm(`Categorie "${allCategories[i].name}" verwijderen?`)) return;
+      await api(`/api/categories/${li.dataset.id}`, { method: 'DELETE' });
+    } else return;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  loadCategoriesView();
+});
+
+$('catAddForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/categories', { method: 'POST', body: { name: $('catAddName').value } });
+    $('catAddName').value = '';
+    toast('Categorie toegevoegd', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  loadCategoriesView();
 });
 
 // ---------------- Artikelen ----------------
@@ -369,4 +557,4 @@ $('productForm').addEventListener('submit', async (e) => {
 
 // ---------------- Start ----------------
 loadPhoneLinks().catch(() => {});
-route();
+loadAllCategories().catch(() => {}).finally(route);

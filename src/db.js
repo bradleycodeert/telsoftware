@@ -44,6 +44,43 @@ CREATE TABLE IF NOT EXISTS products (
   found       INTEGER NOT NULL DEFAULT 1,
   updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+
+-- Categorieën / productgroepen waarin geteld wordt (beheerbaar op de beheerpagina).
+CREATE TABLE IF NOT EXISTS categories (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  active      INTEGER NOT NULL DEFAULT 1
+);
 `);
+
+// Bestaande databases bijwerken: categorie per registratie.
+const entryColumns = db.prepare('PRAGMA table_info(count_entries)').all().map((c) => c.name);
+if (!entryColumns.includes('category_id')) {
+  db.exec('ALTER TABLE count_entries ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_entries_category ON count_entries(count_id, category_id, code)');
+
+// Standaardcategorieën bij de eerste start. Daarna zijn ze aan te passen op de beheerpagina.
+const DEFAULT_CATEGORIES = [
+  'Boeken Nederlands',
+  'Boeken Engels',
+  'Boeken overige talen',
+  'Kinderboeken',
+  'Tweedehands boeken',
+  'Tijdschriften',
+  'Kantoorartikelen',
+  'Wenskaarten',
+  "Agenda's & kalenders",
+  'Hobby & creatief',
+  'Speelgoed',
+  'Cadeauartikelen',
+  'Servicebalie',
+  'Overig',
+];
+if (db.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
+  const insert = db.prepare('INSERT INTO categories (name, sort_order) VALUES (?, ?)');
+  DEFAULT_CATEGORIES.forEach((name, i) => insert.run(name, (i + 1) * 10));
+}
 
 module.exports = db;

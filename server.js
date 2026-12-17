@@ -11,7 +11,7 @@ const express = require('express');
 const db = require('./src/db');
 const { normalizeCode } = require('./src/codes');
 const { lookup, lookupOnline } = require('./src/lookup');
-const { buildCountWorkbook, importProducts, summaryRows } = require('./src/excel');
+const { buildCountWorkbook, importProducts, summaryRows, categoryTotals } = require('./src/excel');
 
 const PORT = Number(process.env.PORT || 3000);
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
@@ -57,7 +57,7 @@ const countStatsSql = `
     (SELECT COUNT(*) FROM count_entries e WHERE e.count_id = c.id) AS registrations,
     (SELECT COUNT(DISTINCT code) FROM count_entries e WHERE e.count_id = c.id) AS articles,
     (SELECT COALESCE(SUM(quantity), 0) FROM count_entries e WHERE e.count_id = c.id) AS total_quantity,
-    (SELECT COALESCE(SUM(e.quantity * p.price), 0) FROM count_entries e JOIN products p ON p.code = e.code WHERE e.count_id = c.id) AS total_value,
+    (SELECT ROUND(COALESCE(SUM(e.quantity * p.price), 0), 2) FROM count_entries e JOIN products p ON p.code = e.code WHERE e.count_id = c.id) AS total_value,
     (SELECT MAX(created_at) FROM count_entries e WHERE e.count_id = c.id) AS last_entry_at
   FROM counts c`;
 
@@ -79,7 +79,7 @@ app.post('/api/counts', requireAdmin, (req, res) => {
 app.get('/api/counts/:id', (req, res) => {
   getCount(req.params.id);
   const count = db.prepare(`${countStatsSql} WHERE c.id = ?`).get(Number(req.params.id));
-  res.json({ ...count, items: summaryRows(count.id) });
+  res.json({ ...count, items: summaryRows(count.id), categories: categoryTotals(count.id) });
 });
 
 app.patch('/api/counts/:id', requireAdmin, (req, res) => {
@@ -122,13 +122,30 @@ app.get('/api/counts/:id/entries', (req, res) => {
   const params = [count.id];
   if (req.query.code) { filters.push('e.code = ?'); params.push(req.query.code); }
   if (req.query.counted_by) { filters.push('e.counted_by = ?'); params.push(req.query.counted_by); }
+  if (req.query.category !== undefined) { filters.push('e.category_id IS ?'); params.push(parseCategory(req.query.category)); }
   res.json(db.prepare(`
-    SELECT e.*, p.title, p.price FROM count_entries e LEFT JOIN products p ON p.code = e.code
+    SELECT e.*, p.title, p.price, cat.name AS category FROM count_entries e
+    LEFT JOIN products p ON p.code = e.code LEFT JOIN categories cat ON cat.id = e.category_id
     WHERE ${filters.join(' AND ')} ORDER BY e.id DESC LIMIT ?`).all(...params, limit));
 });
 
 function totalForCode(countId, code) {
   return db.prepare('SELECT COALESCE(SUM(quantity), 0) AS total FROM count_entries WHERE count_id = ? AND code = ?').get(countId, code).total;
+}
+
+function totalForCodeInCategory(countId, code, categoryId) {
+  return db.prepare('SELECT COALESCE(SUM(quantity), 0) AS total FROM count_entries WHERE count_id = ? AND code = ? AND category_id IS ?')
+    .get(countId, code, categoryId).total;
+}
+
+// Categorie uit een request: '' / 'none' / null = geen categorie, anders een bestaand id.
+function parseCategory(value) {
+  if (value === undefined || value === null || value === '' || value === 'none') return null;
+  const id = Number(value);
+  if (!Number.isInteger(id) || !db.prepare('SELECT 1 FROM categories WHERE id = ?').get(id)) {
+    throw httpError(400, 'Onbekende categorie');
+  }
+  return id;
 }
 
 app.post('/api/counts/:id/entries', wrap(async (req, res) => {
@@ -140,22 +157,33 @@ app.post('/api/counts/:id/entries', wrap(async (req, res) => {
   const quantity = Number(req.body.quantity);
   if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 100000) throw httpError(400, 'Ongeldig aantal');
 
+  const categoryId = parseCategory(req.body.category_id);
+
   const { lastInsertRowid } = db.prepare(
-    'INSERT INTO count_entries (count_id, code, quantity, counted_by, location) VALUES (?, ?, ?, ?, ?)'
-  ).run(count.id, code, quantity, (req.body.counted_by || '').trim() || null, (req.body.location || '').trim() || null);
-  const entry = db.prepare('SELECT * FROM count_entries WHERE id = ?').get(lastInsertRowid);
+    'INSERT INTO count_entries (count_id, code, quantity, counted_by, location, category_id) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(count.id, code, quantity, (req.body.counted_by || '').trim() || null, (req.body.location || '').trim() || null, categoryId);
+  const entry = db.prepare(`SELECT e.*, cat.name AS category FROM count_entries e
+                            LEFT JOIN categories cat ON cat.id = e.category_id WHERE e.id = ?`).get(lastInsertRowid);
   const product = db.prepare('SELECT * FROM products WHERE code = ?').get(code) || null;
-  res.status(201).json({ entry, product, total: totalForCode(count.id, code) });
+  res.status(201).json({
+    entry, product,
+    total: totalForCode(count.id, code),
+    categoryTotal: totalForCodeInCategory(count.id, code, categoryId),
+  });
 }));
 
 app.patch('/api/entries/:id', (req, res) => {
   const entry = db.prepare('SELECT e.*, c.status FROM count_entries e JOIN counts c ON c.id = e.count_id WHERE e.id = ?').get(Number(req.params.id));
   if (!entry) throw httpError(404, 'Registratie niet gevonden');
   if (entry.status !== 'open') throw httpError(409, 'Deze telling is afgesloten');
-  const quantity = Number(req.body.quantity);
-  if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 100000) throw httpError(400, 'Ongeldig aantal');
-  db.prepare('UPDATE count_entries SET quantity = ? WHERE id = ?').run(quantity, entry.id);
-  res.json({ ...entry, quantity, total: totalForCode(entry.count_id, entry.code) });
+  let quantity = entry.quantity;
+  if (req.body.quantity !== undefined) {
+    quantity = Number(req.body.quantity);
+    if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 100000) throw httpError(400, 'Ongeldig aantal');
+  }
+  const categoryId = req.body.category_id !== undefined ? parseCategory(req.body.category_id) : entry.category_id;
+  db.prepare('UPDATE count_entries SET quantity = ?, category_id = ? WHERE id = ?').run(quantity, categoryId, entry.id);
+  res.json({ ...entry, quantity, category_id: categoryId, total: totalForCode(entry.count_id, entry.code) });
 });
 
 app.delete('/api/entries/:id', (req, res) => {
@@ -166,14 +194,84 @@ app.delete('/api/entries/:id', (req, res) => {
   res.json({ deleted: entry.id, code: entry.code, total: totalForCode(entry.count_id, entry.code) });
 });
 
-// Een artikel (alle registraties van één code) in zijn geheel uit een telling verwijderen.
+// Een artikel (alle registraties van één code) uit een telling verwijderen.
+// Met ?category=<id|none> alleen uit die categorie, anders uit de hele telling.
 app.delete('/api/counts/:id/items/:code', (req, res) => {
   const count = getCount(req.params.id);
   if (count.status !== 'open') throw httpError(409, 'Deze telling is afgesloten. Heropen de telling om iets te verwijderen.');
   const { code } = normalizeCode(req.params.code);
-  const { changes } = db.prepare('DELETE FROM count_entries WHERE count_id = ? AND code = ?').run(count.id, code);
+  const { changes } = req.query.category !== undefined
+    ? db.prepare('DELETE FROM count_entries WHERE count_id = ? AND code = ? AND category_id IS ?').run(count.id, code, parseCategory(req.query.category))
+    : db.prepare('DELETE FROM count_entries WHERE count_id = ? AND code = ?').run(count.id, code);
   if (!changes) throw httpError(404, 'Dit artikel staat niet in de telling');
   res.json({ code, deletedEntries: changes });
+});
+
+// Alle registraties van een artikel in één categorie naar een andere categorie verplaatsen.
+app.post('/api/counts/:id/items/move', requireAdmin, (req, res) => {
+  const count = getCount(req.params.id);
+  if (count.status !== 'open') throw httpError(409, 'Deze telling is afgesloten. Heropen de telling om iets te wijzigen.');
+  const { code } = normalizeCode(req.body.code);
+  const from = parseCategory(req.body.from);
+  const to = parseCategory(req.body.to);
+  const { changes } = db.prepare('UPDATE count_entries SET category_id = ? WHERE count_id = ? AND code = ? AND category_id IS ?')
+    .run(to, count.id, code, from);
+  res.json({ code, moved: changes });
+});
+
+// ---------------- Categorieën ----------------
+
+const categoryListSql = `
+  SELECT c.*, (SELECT COUNT(*) FROM count_entries e WHERE e.category_id = c.id) AS used
+  FROM categories c`;
+
+app.get('/api/categories', (req, res) => {
+  const where = req.query.all === '1' ? '' : 'WHERE c.active = 1';
+  res.json(db.prepare(`${categoryListSql} ${where} ORDER BY c.sort_order, c.name`).all());
+});
+
+app.post('/api/categories', requireAdmin, (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name) throw httpError(400, 'Geef de categorie een naam');
+  if (db.prepare('SELECT 1 FROM categories WHERE name = ?').get(name)) throw httpError(409, 'Deze categorie bestaat al');
+  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories').get().m;
+  const { lastInsertRowid } = db.prepare('INSERT INTO categories (name, sort_order) VALUES (?, ?)').run(name, max + 10);
+  res.status(201).json(db.prepare(`${categoryListSql} WHERE c.id = ?`).get(lastInsertRowid));
+});
+
+app.patch('/api/categories/:id', requireAdmin, (req, res) => {
+  const cat = db.prepare('SELECT * FROM categories WHERE id = ?').get(Number(req.params.id));
+  if (!cat) throw httpError(404, 'Categorie niet gevonden');
+  const name = req.body.name != null ? String(req.body.name).trim() : cat.name;
+  if (!name) throw httpError(400, 'Geef de categorie een naam');
+  const clash = db.prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?').get(name, cat.id);
+  if (clash) throw httpError(409, 'Er is al een categorie met deze naam');
+  const active = req.body.active != null ? (req.body.active ? 1 : 0) : cat.active;
+  db.prepare('UPDATE categories SET name = ?, active = ? WHERE id = ?').run(name, active, cat.id);
+  res.json(db.prepare(`${categoryListSql} WHERE c.id = ?`).get(cat.id));
+});
+
+// Volgorde opslaan: { ids: [3, 1, 2, ...] }
+app.post('/api/categories/order', requireAdmin, (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number) : [];
+  const update = db.prepare('UPDATE categories SET sort_order = ? WHERE id = ?');
+  db.exec('BEGIN');
+  try {
+    ids.forEach((id, i) => update.run((i + 1) * 10, id));
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  res.json(db.prepare(`${categoryListSql} ORDER BY c.sort_order, c.name`).all());
+});
+
+app.delete('/api/categories/:id', requireAdmin, (req, res) => {
+  const cat = db.prepare(`${categoryListSql} WHERE c.id = ?`).get(Number(req.params.id));
+  if (!cat) throw httpError(404, 'Categorie niet gevonden');
+  if (cat.used) throw httpError(409, `Deze categorie is al ${cat.used}× gebruikt in tellingen. Zet hem op inactief in plaats van verwijderen.`);
+  db.prepare('DELETE FROM categories WHERE id = ?').run(cat.id);
+  res.status(204).end();
 });
 
 // ---------------- Artikelen / opzoeken ----------------
@@ -188,7 +286,9 @@ app.get('/api/lookup/:code', wrap(async (req, res) => {
   }
   const product = await lookup(code, isBook, { force: req.query.refresh === '1' });
   const countId = Number(req.query.count);
-  res.json({ code, valid, isBook, product, total: countId ? totalForCode(countId, code) : undefined });
+  const categoryTotal = countId && req.query.category !== undefined
+    ? totalForCodeInCategory(countId, code, parseCategory(req.query.category)) : undefined;
+  res.json({ code, valid, isBook, product, total: countId ? totalForCode(countId, code) : undefined, categoryTotal });
 }));
 
 app.get('/api/products', (req, res) => {

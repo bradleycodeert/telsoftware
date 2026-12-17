@@ -29,7 +29,9 @@ In de terminal en onderaan de beheerpagina staat het adres voor de telefoons (bi
 2. **Telefoons koppelen**: scan de QR-code op de beheerpagina. De telefoon moet op hetzelfde wifi-netwerk zitten.
    De eerste keer verschijnt een **certificaatwaarschuwing**. Kies *Geavanceerd → Toch doorgaan* (Android/Chrome) of *Toon details → Bezoek deze website* (iPhone/Safari).
    Dat is nodig omdat browsers de camera alleen via `https://` toestaan.
-3. **Tellen**: vul je naam in (en eventueel een locatie, zoals "Kast 3") en scan:
+3. **Tellen**: kies de **categorie** waarin je telt (bijv. *Boeken Nederlands*), vul je naam in (en eventueel een locatie, zoals "Kast 3") en scan.
+   Bovenaan het scherm staat altijd de categorie waarin je nu telt. Ga je naar een andere afdeling, kies dan daar een andere categorie. Een artikel dat nog openstaat, wordt eerst opgeslagen in de oude categorie.
+   Scannen kan zo:
    - 📷 **Camera**: tik op het camera-icoon en richt op de streepjescode.
    - 🔌 **USB/Bluetooth-scanner**: scan gewoon. De scanner werkt als toetsenbord. Een USB-scanner kun je via een USB-C/OTG-adapter op de telefoon aansluiten. Ook een scanner aan een laptop of pc werkt, op dezelfde pagina.
    - ⌨️ **Handmatig**: typ de cijfers in en druk op Enter.
@@ -40,14 +42,26 @@ In de terminal en onderaan de beheerpagina staat het adres voor de telefoons (bi
 4. **Meerdere tellers tegelijk**: iedereen kan tegelijk tellen, ook op verschillende plekken. Per code worden alle registraties opgeteld.
 5. **Fouten herstellen en verwijderen**:
    - Eén registratie aanpassen of verwijderen: op de telefoon onder *Laatst geteld* (✎ / ✕), of op de beheerpagina onder *Alle registraties*.
-   - Een artikel **helemaal uit de telling halen** (alle getelde stuks, van alle tellers): scan het artikel op de telefoon en tik op *🗑 Dit artikel uit de telling verwijderen*, of klik op de beheerpagina onder *Per artikel* op ✕.
+   - Een artikel **uit een categorie halen** (alle getelde stuks in die categorie, van alle tellers): scan het artikel op de telefoon in die categorie en tik op *🗑 Uit … verwijderen*, of klik op de beheerpagina onder *Per artikel* op ✕.
    - Verwijderen kan alleen in een open telling. Heropen een afgesloten telling eerst.
-6. **Afsluiten en exporteren**: sluit de telling af op de beheerpagina en klik op *Exporteren naar Excel*. Het Excel-bestand heeft drie tabbladen:
-   - **Telling**: per artikel de EAN/ISBN, titel, auteur, uitgever/merk, aantal, prijs en waarde, met totalen.
-   - **Registraties**: elke losse scan, met tijd, teller en locatie.
+6. **Bekijken per categorie**: op de beheerpagina zie je per telling een tabel **Per categorie** met het aantal artikelen, stuks, de waarde en hoeveel artikelen nog geen prijs hebben. Klik op een categorie om alleen die artikelen te tonen. Klik op een kolomkop om te sorteren (nog een keer klikken = omgekeerd). Is iets in de verkeerde categorie geteld? Kies dan in de kolom *Categorie* de juiste categorie. Alle stuks van dat artikel worden verplaatst.
+7. **Afsluiten en exporteren**: sluit de telling af op de beheerpagina en klik op *Exporteren naar Excel*. Het Excel-bestand heeft vier tabbladen:
+   - **Per categorie**: totaal aantal artikelen, stuks en waarde per categorie, met eindtotaal. De formules rekenen mee als je in Excel nog prijzen aanvult.
+   - **Telling**: per categorie en artikel de EAN/ISBN, titel, auteur, uitgever/merk, aantal, prijs en waarde, met filterknoppen om te sorteren en te filteren op categorie.
+   - **Registraties**: elke losse scan, met tijd, categorie, teller en locatie.
    - **Info**: gegevens over de telling.
 
 Valt de wifi even weg? Dan bewaart de telefoon de registraties tijdelijk en verstuurt ze automatisch zodra er weer verbinding is.
+
+## Categorieën
+
+Bij de eerste start zijn deze categorieën aangemaakt:
+
+Boeken Nederlands · Boeken Engels · Boeken overige talen · Kinderboeken · Tweedehands boeken · Tijdschriften · Kantoorartikelen · Wenskaarten · Agenda's & kalenders · Hobby & creatief · Speelgoed · Cadeauartikelen · Servicebalie · Overig
+
+Op de beheerpagina onder **Categorieën** kun je ze hernoemen, toevoegen, de volgorde wijzigen (↑ ↓) en verbergen (vinkje *actief* uit).
+Een categorie die al in een telling gebruikt is, kun je niet verwijderen. Verberg hem dan, zodat de tellingen kloppen.
+Registraties van vóór de categorieën staan onder *(geen categorie)*. Je kunt ze op de beheerpagina naar de juiste categorie verplaatsen.
 
 ## Titel en prijs opzoeken: wat kan wel en wat niet
 
